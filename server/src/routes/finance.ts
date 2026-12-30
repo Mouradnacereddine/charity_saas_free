@@ -180,9 +180,6 @@ router.post('/transactions', requirePermission('transactions', 'create'), async 
     }
     const txDate = dateResolution.date;
 
-    // Auto-generate amountInWords if not provided
-    const words = amountInWords || `${amount} DZD`;
-
     // Auto-generate receipt number for all transactions
     const ref = receiptNumber || generateRef('BON');
 
@@ -210,6 +207,10 @@ router.post('/transactions', requirePermission('transactions', 'create'), async 
       res.status(400).json({ code: 'AMOUNT_INVALID', error: 'Amount must be a number greater than zero' });
       return;
     }
+
+    // Le montant en lettres doit refléter le montant normalisé (et non la
+    // valeur brute reçue, qui pouvait porter plus de deux décimales).
+    const words = amountInWords || `${numericAmount} DZD`;
 
     // `description` est non-nullable en base et sans valeur par défaut : la
     // recevoir absente ou nulle faisait échouer Prisma, donc remonter un 500
@@ -1129,8 +1130,11 @@ router.post('/allocations/:id/disburse', requirePermission('allocations', 'creat
       return;
     }
 
-    const disburseAmount = roundMoney(amount || Number(alloc.remainingAmount));
-    if (disburseAmount <= 0 || disburseAmount > Number(alloc.remainingAmount)) {
+    const remainingAmount = moneyNumber(alloc.remainingAmount);
+    const disburseAmount = moneyNumber(
+      amount === undefined || amount === null ? alloc.remainingAmount : amount,
+    );
+    if (disburseAmount <= 0 || disburseAmount > remainingAmount) {
       res.status(400).json({ code: 'AMOUNT_INVALID', error: 'Invalid amount' });
       return;
     }
@@ -1205,7 +1209,7 @@ router.post('/allocations/:id/disburse', requirePermission('allocations', 'creat
       // Debit caisse — déjà fait par le compare-and-swap ci-dessus.
 
       // Update allocation
-      const newRemaining = Math.max(0, roundMoney(Number(alloc.remainingAmount) - Number(disburseAmount)));
+      const newRemaining = Math.max(0, roundMoney(remainingAmount - disburseAmount));
       await prismaTx.donationAllocation.update({
         where: { id, associationId },
         data: { remainingAmount: newRemaining, debitTransactionId: debitTx.id },
@@ -1258,15 +1262,23 @@ router.put('/allocations/:id/distribute', requirePermission('allocations', 'upda
     // Un montant négatif faisait donc *augmenter* la réservation (remaining
     // − (−100) = +100), réduisant d'autant le disponible et bloquant des
     // dépenses légitimes. Un non-numérique ressortait à 0 via roundMoney.
-    const distributeAmount = amount === undefined || amount === null
-      ? Number(allocation.remainingAmount)
-      : Number(amount);
-    if (!Number.isFinite(distributeAmount) || distributeAmount < 0
-        || distributeAmount > Number(allocation.remainingAmount)) {
+    const remainingAmount = moneyNumber(allocation.remainingAmount);
+    const rawAmount = amount === undefined || amount === null
+      ? allocation.remainingAmount
+      : amount;
+    const parsedAmount = typeof rawAmount === 'number' ? rawAmount : Number(rawAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
       res.status(400).json({ code: 'AMOUNT_INVALID', error: 'Invalid amount' });
       return;
     }
-    const newRemaining = roundMoney(Number(allocation.remainingAmount) - distributeAmount);
+    // Normalise AVANT de comparer et de soustraire : une saisie 10.005 doit
+    // être arrondie une seule fois, puis donner un reste cohérent.
+    const distributeAmount = moneyNumber(parsedAmount);
+    if (distributeAmount > remainingAmount) {
+      res.status(400).json({ code: 'AMOUNT_INVALID', error: 'Invalid amount' });
+      return;
+    }
+    const newRemaining = roundMoney(remainingAmount - distributeAmount);
 
     // `debitTransactionId` est écrit tel quel dans une clé étrangère : sans ce
     // contrôle, on pouvait le pointer vers une transaction d'une autre

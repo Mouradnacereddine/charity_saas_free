@@ -152,7 +152,7 @@ model Caisse {
   associationId String
   reference     String
   name          String
-  balance       Decimal  @default(0)
+  balance       Decimal  @default(0) @db.Decimal(18, 2)
   subCategories Json     @default("[]")
   createdBy     String?
   updatedBy     String?
@@ -176,7 +176,7 @@ model BankAccount {
   rib           String
   iban          String
   swift         String
-  balance       Decimal  @default(0)
+  balance       Decimal  @default(0) @db.Decimal(18, 2)
   createdBy     String?
   updatedBy     String?
   createdAt     DateTime @default(now())
@@ -234,7 +234,7 @@ model Donor {
   email         String?
   address       String?
   gender        String?  @default("male")
-  totalDonated  Decimal  @default(0)
+  totalDonated  Decimal  @default(0) @db.Decimal(18, 2)
   notes         String?
   createdBy     String?
   updatedBy     String?
@@ -255,7 +255,7 @@ model Transaction {
   id            String            @id @default(uuid())
   associationId String
   type          TransactionType
-  amount        Decimal
+  amount        Decimal @db.Decimal(18, 2)
   amountInWords String
   fundSource    FundSource
   caisseId      String
@@ -480,7 +480,7 @@ model MedicalReferral {
   doctorId      String
   analysisType  String?
   hospital      String?
-  amount        Decimal  @default(0)
+  amount        Decimal  @default(0) @db.Decimal(18, 2)
   amountInWords String   @default("")
   status        String   @default("pending")
   date          DateTime
@@ -510,7 +510,7 @@ model DonationReceipt {
   donorId         String
   donorName       String
   transactionId   String
-  amount          Decimal
+  amount          Decimal @db.Decimal(18, 2)
   amountInWords   String
   caisseId        String
   caisseName      String
@@ -558,8 +558,8 @@ model DonationAllocation {
   beneficiaryId       String
   creditTransactionId String?
   debitTransactionId  String?
-  amount              Decimal
-  remainingAmount     Decimal
+  amount              Decimal @db.Decimal(18, 2)
+  remainingAmount     Decimal @db.Decimal(18, 2)
   notes               String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt

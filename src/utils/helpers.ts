@@ -35,19 +35,55 @@ export function getAgeDisplay(dateOfBirth: string): string {
  * Normalise un montant monétaire au centime (2 décimales, arrondi
  * « half away from zero ») avant de l'envoyer au serveur ou de l'afficher.
  * Corrige les artefacts IEEE-754 du type 1999.8999999999999 qui, sinon,
- * sont stockés tels quels dans les colonnes Decimal (Prisma ne ré-arrondit
- * PAS un nombre JS flottant) et ressortent en « perte de quelques centimes ».
+ * sont stockés tels quels dans les colonnes Decimal et ressortent en « perte
+ * de quelques centimes ». Le calcul passe par des centimes entiers : la
+ * multiplication flottante se trompait sur 2.135 ou 4.015.
  */
+export const MAX_MONEY = 9_999_999_999_999.99;
+const MAX_CENTS = 999_999_999_999_999n;
+
+function decimalToCents(value: number): bigint | null {
+  if (!Number.isFinite(value)) return null;
+  const abs = Math.abs(value);
+  if (abs > MAX_MONEY) return null;
+
+  const [coefficient, exponentPart] = abs.toString().toLowerCase().split('e');
+  const exponent = exponentPart ? Number(exponentPart) : 0;
+  const [integerPart, fractionPart = ''] = coefficient.split('.');
+  const digits = BigInt((integerPart + fractionPart).replace(/^0+(?=\d)/, '') || '0');
+  const shift = 2 + exponent - fractionPart.length;
+
+  let cents: bigint;
+  if (shift >= 0) {
+    cents = digits * 10n ** BigInt(shift);
+  } else {
+    const divisor = 10n ** BigInt(-shift);
+    const quotient = digits / divisor;
+    const remainder = digits % divisor;
+    cents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  }
+
+  if (cents > MAX_CENTS) return null;
+  return value < 0 ? -cents : cents;
+}
+
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+  const cents = decimalToCents(value);
+  return cents === null ? 0 : Number(cents) / 100;
 }
 
 /** Somme une liste de montants en centimes entiers, puis redivise — évite
  *  la dérive d'addition flottante (0.1 + 0.2 ≠ 0.3). */
 export function sumMoney(values: number[]): number {
-  const cents = values.reduce((acc, v) => acc + Math.round((Number(v) + Number.EPSILON) * 100), 0);
-  return cents / 100;
+  let total = 0n;
+  for (const value of values) {
+    const cents = decimalToCents(Number(value));
+    if (cents === null) return 0;
+    total += cents;
+  }
+  if (total > MAX_CENTS || total < -MAX_CENTS) return 0;
+  return Number(total) / 100;
 }
 
 /**

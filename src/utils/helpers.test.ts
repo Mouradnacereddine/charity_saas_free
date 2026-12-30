@@ -365,14 +365,28 @@ describe('roundMoney', () => {
 
   it('arrondit au centime (half away from zero)', () => {
     expect(roundMoney(1.005)).toBe(1.01);
+    expect(roundMoney(2.135)).toBe(2.14);
+    expect(roundMoney(2.175)).toBe(2.18);
+    expect(roundMoney(4.015)).toBe(4.02);
     expect(roundMoney(2.675)).toBe(2.68);
+    expect(roundMoney(10.075)).toBe(10.08);
+    expect(roundMoney(-1.005)).toBe(-1.01);
+    expect(roundMoney(-2.135)).toBe(-2.14);
     expect(roundMoney(1500.0049)).toBe(1500);
     expect(roundMoney(1500.005)).toBe(1500.01);
   });
 
-  it('tolère les valeurs non finies', () => {
+  it('conserve chaque montant exact à deux décimales', () => {
+    for (let cents = 0; cents <= 100_000; cents++) {
+      const text = `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+      expect(roundMoney(Number(text)), text).toBe(Number(text));
+    }
+  });
+
+  it('tolère les valeurs non finies et hors plage', () => {
     expect(roundMoney(NaN)).toBe(0);
     expect(roundMoney(Infinity)).toBe(0);
+    expect(roundMoney(10_000_000_000_000)).toBe(0);
   });
 });
 
@@ -390,6 +404,11 @@ describe('sumMoney', () => {
   it('renvoie les centimes exacts sur des tiers répétés', () => {
     // 3 × 33.33 = 99.99 exactement
     expect(sumMoney([33.33, 33.33, 33.33])).toBe(99.99);
+  });
+
+  it('additionne et compense des montants négatifs sans dérive', () => {
+    expect(sumMoney([100.5, -33.33])).toBe(67.17);
+    expect(sumMoney([-0.1, -0.2])).toBe(-0.3);
   });
 });
 
