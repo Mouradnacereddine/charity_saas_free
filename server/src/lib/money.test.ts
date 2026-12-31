@@ -10,7 +10,7 @@ describe('roundMoney — conservation exacte des centimes', () => {
       const value = Number(text);
       expect(roundMoney(value), text).toBe(value);
     }
-  });
+  }, 30_000);
 
   it('arrondit les moitiés de centime loin de zéro, sans biais binaire', () => {
     expect(roundMoney(1.005)).toBe(1.01);

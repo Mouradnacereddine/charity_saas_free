@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, Button, Input, Select, SearchableSelect, Modal, Badge, TextArea, StatCard, EmptyState, LoadingSpinner } from '../components/common/UI'
-import { formatCurrency, formatDate, numberToArabicWords, numberToFrenchWords, numberToWords, localizedDesc, roundMoney, sumMoney, parseMoneyInput, todayISO } from '../utils/helpers'
+import { formatCurrency, formatDate, numberToArabicWords, numberToFrenchWords, numberToWords, localizedDesc, roundMoney, sumMoney, parseMoneyInput, sanitizeMoneyInput, toMoneyInputValue, todayISO } from '../utils/helpers'
 import { printReceipt } from '../lib/receipt'
 import { Plus, Banknote, Building2, ArrowUpCircle, ArrowDownCircle, Search, Filter, Printer, HeartHandshake, Edit, ListOrdered, CheckCircle2, AlertCircle } from 'lucide-react'
 import { useTransactions, useCreateTransaction, useBankAccounts, useCreateBankAccount, useUpdateBankAccount, useConfirmTransaction, useCancelTransaction } from '../hooks/useFinance'
@@ -10,7 +10,6 @@ import { useDonors } from '../hooks/useDonors'
 import { useAuth } from '../hooks/useAuth'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { caissesApi, financeApi } from '../lib/api'
-import { noWheelChange } from '../lib/noWheelChange'
 import { apiErrorMessage } from '../lib/apiError'
 import type { Transaction, BankAccount, Caisse, Beneficiary, Donor, DonationAllocation } from '../types'
 
@@ -216,8 +215,8 @@ export default function FinancePage() {
     if (c.donor && !((a.donor?.lastName ?? '').includes(c.donor) || (a.donor?.firstName ?? '').includes(c.donor))) return false
     if (c.beneficiary && !(a.beneficiary.lastName.includes(c.beneficiary) || a.beneficiary.firstName.includes(c.beneficiary))) return false
     if (c.caisseId && a.creditTransaction?.caisseId !== c.caisseId) return false
-    if (c.minAmount && a.amount < Number(c.minAmount)) return false
-    if (c.maxAmount && a.amount > Number(c.maxAmount)) return false
+    if (c.minAmount && Number.isFinite(parseMoneyInput(c.minAmount)) && a.amount < parseMoneyInput(c.minAmount)) return false
+    if (c.maxAmount && Number.isFinite(parseMoneyInput(c.maxAmount)) && a.amount > parseMoneyInput(c.maxAmount)) return false
     if (c.remaining === 'zero' && a.remainingAmount !== 0) return false
     if (c.remaining === 'positive' && a.remainingAmount <= 0) return false
     if (c.status === 'pending' && a.creditTransaction?.status !== 'pending') return false
@@ -251,6 +250,9 @@ export default function FinancePage() {
   // ---- Computed Values ----
   const amountNum = roundMoney(parseMoneyInput(txAmount))
   const amountInWords = amountNum > 0 ? numberToWords(amountNum) : ''
+  const confirmAmountNum = roundMoney(parseMoneyInput(confirmTxAmount))
+  const disburseAmountNum = roundMoney(parseMoneyInput(disburseAmount))
+  const disbursingAlloc = allocations.find((a: DonationAllocation) => a.id === disbursingAllocId)
 
   const selectedCaisse = caisses.find((c: Caisse) => c.id === txCaisseId)
   const subCategories = selectedCaisse?.subCategories ?? []
@@ -432,8 +434,10 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
     if (filterCaisseId) params.caisseId = filterCaisseId
     if (filterDateFrom) params.dateFrom = filterDateFrom
     if (filterDateTo) params.dateTo = filterDateTo
-    if (filterMinAmount) params.minAmount = filterMinAmount
-    if (filterMaxAmount) params.maxAmount = filterMaxAmount
+    const min = sanitizeMoneyInput(filterMinAmount)
+    const max = sanitizeMoneyInput(filterMaxAmount)
+    if (min && Number.isFinite(parseMoneyInput(min))) params.minAmount = String(parseMoneyInput(min))
+    if (max && Number.isFinite(parseMoneyInput(max))) params.maxAmount = String(parseMoneyInput(max))
     if (filterSearchTerm) params.searchTerm = filterSearchTerm
     // "partially_disbursed" est derive cote client (montant restant > 0),
     // il n'est donc pas envoye au serveur — filtre local plus bas.
@@ -462,7 +466,7 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
 
   const handleConfirmTransaction = async (id: string) => {
     try {
-      await confirmTransaction.mutateAsync({ id, amount: roundMoney(parseMoneyInput(confirmTxAmount)) })
+      await confirmTransaction.mutateAsync({ id, amount: confirmAmountNum })
       setConfirmingTxId(null)
       setConfirmTxAmount('')
       setDetailTx(null)
@@ -481,9 +485,10 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
   }
 
   const handleDisburseAllocation = async () => {
-    if (!disbursingAllocId || !disburseAmount || roundMoney(parseMoneyInput(disburseAmount)) <= 0) return
+    if (!disbursingAllocId || disburseAmountNum <= 0) return
+    if (disbursingAlloc && disburseAmountNum > disbursingAlloc.remainingAmount) return
     try {
-      await financeApi.disburseAllocation(disbursingAllocId, roundMoney(parseMoneyInput(disburseAmount)))
+      await financeApi.disburseAllocation(disbursingAllocId, disburseAmountNum)
       setDisbursingAllocId(null)
       setDisburseAmount('')
       setDetailTx(null)
@@ -605,8 +610,8 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
               <Input label={t('dashboard.donor')} value={allocDonorName} onChange={(e) => setAllocDonorName(e.target.value)} placeholder={t('common.search')} />
               <Input label={t('dashboard.beneficiary')} value={allocBeneficiaryName} onChange={(e) => setAllocBeneficiaryName(e.target.value)} placeholder={t('common.search')} />
               <SearchableSelect label={t('dashboard.fund')} value={allocCaisseId} onChange={setAllocCaisseId} options={caisses.map((c: any) => ({ value: c.id, label: c.name }))} />
-              <Input label={t('medical.amountFrom')} value={allocMinAmount} onChange={(e) => setAllocMinAmount(e.target.value)} type="number" placeholder="0" />
-              <Input label={t('medical.amountTo')} value={allocMaxAmount} onChange={(e) => setAllocMaxAmount(e.target.value)} type="number" placeholder="0" />
+              <Input label={t('medical.amountFrom')} value={allocMinAmount} onChange={(e) => setAllocMinAmount(sanitizeMoneyInput(e.target.value))} type="text" inputMode="decimal" placeholder="0" dir="ltr" className="text-left" />
+              <Input label={t('medical.amountTo')} value={allocMaxAmount} onChange={(e) => setAllocMaxAmount(sanitizeMoneyInput(e.target.value))} type="text" inputMode="decimal" placeholder="0" dir="ltr" className="text-left" />
               <SearchableSelect label={t('finance.remainingAmount')} value={allocRemaining} onChange={setAllocRemaining} options={[
                 { value: '', label: t('common.all') },
                 { value: 'zero', label: t('dashboard.fullyDisbursed') },
@@ -655,7 +660,7 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
                     <td className="py-3 px-4 font-medium text-foreground">{a.beneficiary.lastName} {a.beneficiary.firstName}</td>
                     <td className="py-3 px-4 hidden md:table-cell text-foreground">{allocCaisse?.name || '—'}</td>
                     <td className="py-3 px-4"><Badge variant="success">{formatCurrency(a.amount)}</Badge></td>
-                    <td className="py-3 px-4">{a.remainingAmount > 0 ? formatCurrency(a.remainingAmount) : <Badge variant="success">0</Badge>}</td>
+                    <td className="py-3 px-4">{a.remainingAmount > 0 ? formatCurrency(a.remainingAmount) : <Badge variant="success">{formatCurrency(0)}</Badge>}</td>
                     <td className="py-3 px-4">{(() => {
                       const txStatus = a.creditTransaction?.status;
                       if (txStatus === 'pending') return <Badge variant="warning">{t('finance.pledged')}</Badge>;
@@ -874,11 +879,10 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
             <div className="space-y-1">
               <Input
                 label={t('common.amount')}
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 value={txAmount}
-                onChange={(e) => setTxAmount(e.target.value)}
+                onChange={(e) => setTxAmount(sanitizeMoneyInput(e.target.value))}
                 required
                 dir="ltr"
                 className="text-left"
@@ -1028,19 +1032,19 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
               />
               <Input
                 label={t('medical.amountFrom')}
-                type="number"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 value={filterMinAmount}
-                onChange={(e) => setFilterMinAmount(e.target.value)}
+                onChange={(e) => setFilterMinAmount(sanitizeMoneyInput(e.target.value))}
                 dir="ltr"
                 className="text-left"
               />
               <Input
                 label={t('medical.amountTo')}
-                type="number"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 value={filterMaxAmount}
-                onChange={(e) => setFilterMaxAmount(e.target.value)}
+                onChange={(e) => setFilterMaxAmount(sanitizeMoneyInput(e.target.value))}
                 dir="ltr"
                 className="text-left"
               />
@@ -1340,8 +1344,8 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
                   <>
                     <Button size="sm" variant="primary" onClick={() => {
                       const defaultAmt = (detailTx as any).remainingAmount !== null && (detailTx as any).remainingAmount !== undefined
-                        ? String(roundMoney(Number((detailTx as any).remainingAmount)))
-                        : String(roundMoney(Number(detailTx.amount)));
+                        ? toMoneyInputValue(Number((detailTx as any).remainingAmount))
+                        : toMoneyInputValue(Number(detailTx.amount));
                       setConfirmingTxId(detailTx.id);
                       setConfirmTxAmount(defaultAmt);
                     }}>
@@ -1362,7 +1366,7 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
                       return (
                         <Button size="sm" variant="primary" onClick={() => {
                           setConfirmingTxId(detailTx.id);
-                          setConfirmTxAmount(String(roundMoney(Number(rem))));
+                          setConfirmTxAmount(toMoneyInputValue(Number(rem)));
                         }}>
                           {t('finance.disburseRemaining')} ({formatCurrency(rem)})
                         </Button>
@@ -1401,21 +1405,15 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">{t('finance.enterConfirmAmount')}</label>
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={confirmTxAmount}
-                onChange={(e) => { setConfirmTxAmount(e.target.value); }}
-                max={(() => {
-                  const rem = (detailTx as any).remainingAmount;
-                  if (rem !== null && typeof rem === 'number' && rem > 0) return rem;
-                  return detailTx.amount;
-                })()}
-                min={0}
+                onChange={(e) => { setConfirmTxAmount(sanitizeMoneyInput(e.target.value)); }}
                 className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 dir="ltr"
-                {...noWheelChange({ type: 'number' })}
               />
-              {Number(confirmTxAmount) > 0 && (
-                <p className="text-xs text-muted-foreground mt-1">{numberToWords(Number(confirmTxAmount))}</p>
+              {confirmAmountNum > 0 && (
+                <p className="text-xs text-muted-foreground mt-1">{numberToWords(confirmAmountNum)}</p>
               )}
               {(() => {
                 const maxVal = (() => {
@@ -1423,7 +1421,7 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
                   if (rem !== null && typeof rem === 'number' && rem > 0) return rem;
                   return detailTx.amount;
                 })();
-                if (Number(confirmTxAmount) > maxVal) {
+                if (confirmAmountNum > maxVal) {
                   return <p className="text-xs text-destructive mt-1">{t('finance.amountExceedsLimit')} ({formatCurrency(maxVal)})</p>;
                 }
                 return null;
@@ -1431,13 +1429,13 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
             </div>
             <div className="flex gap-2 justify-end">
               <Button size="sm" variant="secondary" onClick={() => { setConfirmingTxId(null); setConfirmTxAmount(''); }}>{t('common.cancel')}</Button>
-              <Button size="sm" variant="primary" onClick={() => handleConfirmTransaction(confirmingTxId!)} disabled={!confirmTxAmount || Number(confirmTxAmount) <= 0 || (() => {
+              <Button size="sm" variant="primary" onClick={() => handleConfirmTransaction(confirmingTxId!)} disabled={!confirmTxAmount || confirmAmountNum <= 0 || (() => {
                 const maxVal = (() => {
                   const rem = (detailTx as any).remainingAmount;
                   if (rem !== null && typeof rem === 'number' && rem > 0) return rem;
                   return detailTx.amount;
                 })();
-                return Number(confirmTxAmount) > maxVal;
+                return confirmAmountNum > maxVal;
               })()}>{t('common.confirm')}</Button>
             </div>
           </div>
@@ -1449,27 +1447,25 @@ ${tx.description ? `<div class="row"><span class="lbl">${t('receipt.description'
         {disbursingAllocId && (
           <div className="space-y-4">
             <div className="bg-muted rounded-lg p-3 space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-muted-foreground">{t('finance.remainingDisbursement')}</span><span className="font-bold text-warning">{formatCurrency(Number(disburseAmount))}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">{t('finance.remainingDisbursement')}</span><span className="font-bold text-warning">{formatCurrency(disbursingAlloc ? disbursingAlloc.remainingAmount : 0)}</span></div>
             </div>
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">{t('finance.enterDisburseAmount')}</label>
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={disburseAmount}
-                onChange={(e) => { setDisburseAmount(e.target.value); }}
-                max={disburseAmount}
-                min={0}
+                onChange={(e) => { setDisburseAmount(sanitizeMoneyInput(e.target.value)); }}
                 className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 dir="ltr"
-                {...noWheelChange({ type: 'number' })}
               />
-              {Number(disburseAmount) > 0 && (
-                <p className="text-xs text-muted-foreground mt-1">{numberToWords(Number(disburseAmount))}</p>
+              {disburseAmountNum > 0 && (
+                <p className="text-xs text-muted-foreground mt-1">{numberToWords(disburseAmountNum)}</p>
               )}
             </div>
             <div className="flex gap-2 justify-end">
               <Button size="sm" variant="secondary" onClick={() => { setDisbursingAllocId(null); setDisburseAmount(''); }}>{t('common.cancel')}</Button>
-              <Button size="sm" variant="primary" onClick={handleDisburseAllocation} disabled={!disburseAmount || Number(disburseAmount) <= 0}>{t('common.confirm')}</Button>
+              <Button size="sm" variant="primary" onClick={handleDisburseAllocation} disabled={!disburseAmount || disburseAmountNum <= 0 || (!!disbursingAlloc && disburseAmountNum > disbursingAlloc.remainingAmount)}>{t('common.confirm')}</Button>
             </div>
           </div>
         )}

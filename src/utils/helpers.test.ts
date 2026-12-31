@@ -6,6 +6,9 @@ import {
   amountToArabicWords,
   amountToFrenchWords,
   formatCurrency,
+  formatMoneyNumber,
+  toMoneyInputValue,
+  sanitizeMoneyInput,
   generateId,
   generateReceiptNumber,
   roundMoney,
@@ -433,6 +436,60 @@ describe('parseMoneyInput', () => {
   it('renvoie NaN pour une entrée vide ou non numérique', () => {
     expect(Number.isNaN(parseMoneyInput(''))).toBe(true);
     expect(Number.isNaN(parseMoneyInput('abc'))).toBe(true);
+  });
+
+  it('accepte les chiffres arabo-indiens et le séparateur décimal arabe', () => {
+    expect(parseMoneyInput('١٥٠٠٫٥٠')).toBe(1500.5);
+  });
+});
+
+describe('sanitizeMoneyInput', () => {
+  it('limite la saisie à deux chiffres après la virgule', () => {
+    expect(sanitizeMoneyInput('12.345')).toBe('12.34');
+    expect(sanitizeMoneyInput('12,345')).toBe('12,34');
+    expect(sanitizeMoneyInput('12,3456')).toBe('12,34');
+    expect(sanitizeMoneyInput('12.3')).toBe('12.3');
+    expect(sanitizeMoneyInput('12,')).toBe('12,');
+  });
+
+  it('refuse les lettres, signes et caractères non numériques', () => {
+    expect(sanitizeMoneyInput('abc')).toBe('');
+    expect(sanitizeMoneyInput('-12,50')).toBe('12,50');
+    expect(sanitizeMoneyInput('12 500 DZD')).toBe('12500');
+    expect(sanitizeMoneyInput('12.34.56')).toBe('12.34');
+  });
+
+  it('gère les séparateurs de milliers et les espaces', () => {
+    expect(sanitizeMoneyInput('1 500,50')).toBe('1500,50');
+    expect(sanitizeMoneyInput('1.500,50')).toBe('1500,50');
+    expect(sanitizeMoneyInput('1,500.50')).toBe('1500.50');
+    expect(sanitizeMoneyInput('  0,5  ')).toBe('0,5');
+  });
+
+  it('accepte les chiffres arabo-indiens et le séparateur arabe', () => {
+    expect(sanitizeMoneyInput('١٢٣٫٤٥')).toBe('123.45');
+    expect(sanitizeMoneyInput('١٢٣٤٥٦')).toBe('123456');
+  });
+
+  it('normalise les zéros en tête et les entrées vides', () => {
+    expect(sanitizeMoneyInput('00012.5')).toBe('12.5');
+    expect(sanitizeMoneyInput('0')).toBe('0');
+    expect(sanitizeMoneyInput('')).toBe('');
+    expect(sanitizeMoneyInput('.')).toBe('.');
+  });
+});
+
+describe('formatMoneyNumber / toMoneyInputValue', () => {
+  it('affiche toujours exactement deux décimales', () => {
+    expect(formatMoneyNumber(1500.5)).toContain('500,50');
+    expect(formatMoneyNumber(1500)).toMatch(/00[,.]00$/);
+    expect(formatMoneyNumber(0.1 + 0.2)).toMatch(/0[,.]30$/);
+  });
+
+  it('prépare une valeur de champ avec point et deux décimales', () => {
+    expect(toMoneyInputValue(1500)).toBe('1500.00');
+    expect(toMoneyInputValue(1500.5)).toBe('1500.50');
+    expect(toMoneyInputValue(1500.999)).toBe('1501.00');
   });
 });
 

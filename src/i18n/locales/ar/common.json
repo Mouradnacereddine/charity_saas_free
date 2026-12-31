@@ -890,7 +890,7 @@
     "subtitle": "هذه البقشيش مخصصة لمطوّر المنصة، السيد باغنان. دعمكم يساعده على صيانة البرنامج وتحسينه في خدمة الجمعيات.",
     "quickAmounts": "مبالغ سريعة",
     "customAmount": "مبلغ حر",
-    "customPlaceholder": "مثال: 1000 {{symbol}}",
+    "customPlaceholder": "مثال: 1000,00 {{symbol}}",
     "currencySymbol": "دج",
     "minAmount": "الحد الأدنى: {{amount}} {{currency}}",
     "submit": "تبرع",

@@ -1,7 +1,7 @@
 import { useState, Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, Button, Input, SearchableSelect, Modal, Badge, TextArea, EmptyState, LoadingSpinner } from '../components/common/UI'
-import { calculateAge, getAgeDisplay, formatDate, formatCurrency, numberToArabicWords, numberToFrenchWords, localizedDesc, roundMoney, parseMoneyInput, numberToWords } from '../utils/helpers'
+import { calculateAge, getAgeDisplay, formatDate, formatCurrency, numberToArabicWords, numberToFrenchWords, localizedDesc, roundMoney, parseMoneyInput, sanitizeMoneyInput, toMoneyInputValue, numberToWords } from '../utils/helpers'
 import { dirForInput } from '../utils/localized'
 import { printReceipt, printBeneficiaryCard, printBeneficiariesList } from '../lib/receipt'
 import { Plus, Search, Filter, Eye, Edit, Trash2, Users, Baby, Settings, FolderTree, Printer, ChevronDown, ChevronUp } from 'lucide-react'
@@ -9,7 +9,6 @@ import type { Beneficiary, Child, BeneficiaryAttribut } from '../types'
 import { useBeneficiaries, useCreateBeneficiary, useUpdateBeneficiary, useDeleteBeneficiary } from '../hooks/useBeneficiaries'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { caissesApi, attributsApi, inventoryApi, api, financeApi, medicalApi } from '../lib/api'
-import { noWheelChange } from '../lib/noWheelChange'
 import { apiErrorMessage } from '../lib/apiError'
 import type { DonationAllocation } from '../types'
 import { useAuth } from '../hooks/useAuth'
@@ -802,7 +801,7 @@ export default function BeneficiariesPage() {
             <td>${a.donor ? `${a.donor.lastName} ${a.donor.firstName}` : '—'}</td>
             <td>${formatCurrency(a.amount)}</td>
             <td>${spent > 0 ? formatCurrency(spent) : '—'}</td>
-            <td>${a.remainingAmount > 0 ? formatCurrency(a.remainingAmount) : '0'}</td>
+            <td>${a.remainingAmount > 0 ? formatCurrency(a.remainingAmount) : formatCurrency(0)}</td>
             <td>${statusLabel}</td>
             <td>${formatDate(a.createdAt)}</td>
           </tr>`
@@ -1496,7 +1495,7 @@ export default function BeneficiariesPage() {
                           <td className="py-2 px-3 font-medium text-foreground">{a.donor ? `${a.donor.lastName} ${a.donor.firstName}` : <span className="text-muted-foreground/70">{t('finance.cashFund')}</span>}</td>
                           <td className="py-2 px-3"><Badge variant="success">{formatCurrency(a.amount)}</Badge></td>
                           <td className="py-2 px-3">{spent > 0 ? formatCurrency(spent) : '—'}</td>
-                          <td className="py-2 px-3">{a.remainingAmount > 0 ? formatCurrency(a.remainingAmount) : <Badge variant="success">0</Badge>}</td>
+                          <td className="py-2 px-3">{a.remainingAmount > 0 ? formatCurrency(a.remainingAmount) : <Badge variant="success">{formatCurrency(0)}</Badge>}</td>
                           <td className="py-2 px-3">
                             {(() => {
                               const s = a.creditTransaction?.status;
@@ -1524,7 +1523,7 @@ export default function BeneficiariesPage() {
                                         // indisponible, on retombe sur l'allocation, jamais sur NaN.
                                         const max = roundMoney(Number(a.creditTransaction?.amount) || Number(a.amount));
                                         setConfirmTxMax(max);
-                                        setConfirmTxAmount(String(roundMoney(Number(a.remainingAmount)) || max));
+                                        setConfirmTxAmount(toMoneyInputValue(roundMoney(Number(a.remainingAmount)) || max));
                                       }}>
                                       {t('finance.confirmTx')}
                                     </Button>
@@ -1539,7 +1538,7 @@ export default function BeneficiariesPage() {
                               return (
                                 <Button size="sm" variant="success" disabled={!canDisburse}
                                   title={canDisburse ? t('finance.disburseRemaining') : (s !== 'completed' ? t('finance.pendingTx') : '')}
-                                  onClick={() => { setDisbursingAlloc(a); setDisburseAmount(String(a.remainingAmount)); }}>
+                                  onClick={() => { setDisbursingAlloc(a); setDisburseAmount(toMoneyInputValue(a.remainingAmount)); }}>
                                   {t('finance.disburseRemaining')}
                                 </Button>
                               );
@@ -1770,17 +1769,15 @@ ${ref.notes ? `<div class="row"><span class="lbl">${t('common.notes')}</span><sp
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('finance.enterDisburseAmount')}</label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={disburseAmount}
-                  onChange={(e) => setDisburseAmount(e.target.value)}
-                  max={disbursingAlloc.remainingAmount}
-                  min={0}
+                  onChange={(e) => setDisburseAmount(sanitizeMoneyInput(e.target.value))}
                   className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                   dir="ltr"
-                  {...noWheelChange({ type: 'number' })}
                 />
-                {Number(disburseAmount) > 0 && (
-                  <p className="text-xs text-muted-foreground mt-1">{numberToWords(Number(disburseAmount))}</p>
+                {roundMoney(parseMoneyInput(disburseAmount)) > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">{numberToWords(roundMoney(parseMoneyInput(disburseAmount)))}</p>
                 )}
               </div>
               <div className="flex gap-2 justify-end">
@@ -1806,17 +1803,15 @@ ${ref.notes ? `<div class="row"><span class="lbl">${t('common.notes')}</span><sp
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('finance.enterConfirmAmount')}</label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={confirmTxAmount}
-                  onChange={(e) => setConfirmTxAmount(e.target.value)}
-                  max={confirmTxMax > 0 ? confirmTxMax : undefined}
-                  min={0}
+                  onChange={(e) => setConfirmTxAmount(sanitizeMoneyInput(e.target.value))}
                   className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                   dir="ltr"
-                  {...noWheelChange({ type: 'number' })}
                 />
-                {Number(confirmTxAmount) > 0 && (
-                  <p className="text-xs text-muted-foreground mt-1">{numberToWords(Number(confirmTxAmount))}</p>
+                {roundMoney(parseMoneyInput(confirmTxAmount)) > 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">{numberToWords(roundMoney(parseMoneyInput(confirmTxAmount)))}</p>
                 )}
               </div>
               <div className="flex gap-2 justify-end">
@@ -1843,14 +1838,13 @@ ${ref.notes ? `<div class="row"><span class="lbl">${t('common.notes')}</span><sp
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">{t('medical.confirmAmount')}</label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={confirmReferralAmount}
-                  onChange={(e) => setConfirmReferralAmount(e.target.value)}
-                  min={0}
+                  onChange={(e) => setConfirmReferralAmount(sanitizeMoneyInput(e.target.value))}
                   placeholder="0"
                   className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                   dir="ltr"
-                  {...noWheelChange({ type: 'number' })}
                 />
                 {referralAmountValue !== null && referralAmountValue > 0 && (
                   <p className="text-xs text-muted-foreground mt-1">{numberToWords(referralAmountValue)}</p>
@@ -1858,7 +1852,7 @@ ${ref.notes ? `<div class="row"><span class="lbl">${t('common.notes')}</span><sp
                 {/* Rappel de la valeur par défaut — seulement tant que le champ
                     est vide, sinon il contredirait le montant saisi. */}
                 {confirmReferralAmount.trim() === '' && (
-                  <p className="text-xs text-muted-foreground mt-1">{t('medical.pendingAmountLabel')} → 0</p>
+                  <p className="text-xs text-muted-foreground mt-1">{t('medical.pendingAmountLabel')} → {formatCurrency(0)}</p>
                 )}
               </div>
               <div className="flex gap-2 justify-end">

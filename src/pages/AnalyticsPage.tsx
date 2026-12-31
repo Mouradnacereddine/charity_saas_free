@@ -430,9 +430,9 @@ export default function AnalyticsPage() {
                   <thead className="sticky top-0 bg-card z-10">
                     <tr className="border-b border-border">
                       <th className="text-start py-2 px-2 font-semibold text-muted-foreground w-24">{t('analytics.month')}</th>
-                      <th className="text-start py-2 px-2 font-semibold text-muted-foreground w-20">{t('analytics.income')}</th>
+                      <th className="text-start py-2 px-2 font-semibold text-muted-foreground min-w-[120px]">{t('analytics.income')}</th>
                       <th className="py-2 px-2 w-1/2 min-w-[200px]"></th>
-                      <th className="text-left py-2 px-2 font-semibold text-muted-foreground w-20">{t('analytics.expenses')}</th>
+                      <th className="text-left py-2 px-2 font-semibold text-muted-foreground min-w-[120px]">{t('analytics.expenses')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -454,12 +454,8 @@ export default function AnalyticsPage() {
                             <td className="py-2.5 px-2 text-foreground font-medium text-start whitespace-nowrap">
                               {monthName} {yr}
                             </td>
-                            <td className="py-2.5 px-2 text-success-foreground font-semibold text-start whitespace-nowrap" title={formatCurrency(item.credits)}>
-                              {item.credits >= 1000000
-                                ? (item.credits / 1000000).toFixed(1) + 'M'
-                                : item.credits >= 1000
-                                ? (item.credits / 1000).toFixed(1) + 'k'
-                                : item.credits.toFixed(0)}
+                            <td className="py-2.5 px-2 text-success-foreground font-semibold text-start whitespace-nowrap">
+                              {formatCurrency(item.credits)}
                             </td>
                             <td className="py-2.5 px-1">
                               <div className="flex items-center gap-0.5" style={{ minHeight: '18px' }}>
@@ -467,12 +463,8 @@ export default function AnalyticsPage() {
                                 <div className="h-3 bg-destructive rounded-sm transition-all" style={{ width: debBarW + '%', minWidth: item.debits > 0 ? '3px' : '0' }} />
                               </div>
                             </td>
-                            <td className="py-2.5 px-2 text-destructive font-semibold text-left whitespace-nowrap" title={formatCurrency(item.debits)}>
-                              {item.debits >= 1000000
-                                ? (item.debits / 1000000).toFixed(1) + 'M'
-                                : item.debits >= 1000
-                                ? (item.debits / 1000).toFixed(1) + 'k'
-                                : item.debits.toFixed(0)}
+                            <td className="py-2.5 px-2 text-destructive font-semibold text-left whitespace-nowrap">
+                              {formatCurrency(item.debits)}
                             </td>
                           </tr>
                         );

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { HeartHandshake, Lock } from 'lucide-react';
 import { Card, Button, Input } from '../components/common/UI';
 import { lemonSqueezyApi } from '../lib/api';
-import { roundMoney, parseMoneyInput } from '../utils/helpers';
+import { roundMoney, parseMoneyInput, sanitizeMoneyInput, formatMoneyNumber } from '../utils/helpers';
 
 // Devise par défaut : DZD (dinar algérien) — devise réelle du store
 // LemonSqueezy 453836 « charity-saas-free » (vérifiée via API). Surchargée
@@ -29,7 +29,7 @@ const DEFAULT_AMOUNT_BY_CURRENCY: Record<string, number> = {
 };
 
 function formatQuickAmount(amount: number, symbol: string): string {
-  return `${amount} ${symbol}`;
+  return `${formatMoneyNumber(amount)} ${symbol}`;
 }
 
 export default function DonationPage() {
@@ -76,12 +76,13 @@ export default function DonationPage() {
   };
 
   const handleCustomChange = (value: string) => {
-    setCustomAmount(value);
+    const clean = sanitizeMoneyInput(value);
+    setCustomAmount(clean);
     // Met à jour le montant sélectionné si la saisie est un nombre valide.
-    // parseMoneyInput tolère « 1 500,50 » et « 1.500,50 » (et non plus
-    // seulement la première virgule), roundMoney normalise au centime.
-    const parsed = roundMoney(parseMoneyInput(value));
-    if (!Number.isNaN(parsed) && parsed > 0) setAmount(parsed);
+    // sanitizeMoneyInput retire lettres/signes et limite à 2 décimales ;
+    // parseMoneyInput tolère « 1 500,50 » et « 1.500,50 ».
+    const parsed = roundMoney(parseMoneyInput(clean));
+    if (clean !== '' && !Number.isNaN(parsed) && parsed > 0) setAmount(parsed);
     setError('');
   };
 
@@ -95,7 +96,7 @@ export default function DonationPage() {
       return;
     }
     if (value < minAmount) {
-      setError(t('donation.minAmount', { amount: minAmount, currency: symbol }));
+      setError(t('donation.minAmount', { amount: formatMoneyNumber(minAmount), currency: symbol }));
       return;
     }
 
@@ -167,7 +168,7 @@ export default function DonationPage() {
                 aria-label={t('donation.customAmount')}
               />
               <p className="text-xs text-muted-foreground mt-1">
-                {t('donation.customAmount')} — {t('donation.minAmount', { amount: minAmount, currency: symbol })}
+                {t('donation.customAmount')} — {t('donation.minAmount', { amount: formatMoneyNumber(minAmount), currency: symbol })}
               </p>
             </div>
 

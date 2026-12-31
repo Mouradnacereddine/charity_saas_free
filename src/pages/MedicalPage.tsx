@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, Button, Input, SearchableSelect, Modal, TextArea, Badge, EmptyState, LoadingSpinner } from '../components/common/UI';
-import { formatCurrency, formatDate, numberToWords, calculateAge, getAgeDisplay, todayISO } from '../utils/helpers';
+import { formatCurrency, formatDate, numberToWords, calculateAge, getAgeDisplay, todayISO, parseMoneyInput, roundMoney, sanitizeMoneyInput } from '../utils/helpers';
 import { Plus, Search, Eye, Edit, Trash2, Stethoscope, Printer, Filter, Settings } from 'lucide-react';
 import type { MedicalReferral, Beneficiary, Caisse, MedicalAnalysisType, MedicalHospital, SubCategory } from '../types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +11,6 @@ import { useBeneficiaries } from '../hooks/useBeneficiaries';
 import { api, doctorsApi } from '../lib/api';
 import { useAuth } from '../hooks/useAuth';
 import { dirForInput } from '../utils/localized';
-import { noWheelChange } from '../lib/noWheelChange';
 import { apiErrorMessage } from '../lib/apiError';
 
 export default function MedicalPage() {
@@ -125,13 +124,15 @@ export default function MedicalPage() {
 
   const [analysisType, setAnalysisType] = useState('');
   const [hospital, setHospital] = useState('');
-  const [amount, setAmount] = useState(0);
+  const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayISO());
   const [notes, setNotes] = useState('');
   const [selectedChildren, setSelectedChildren] = useState<string[]>([]);
   const [txStatus, setTxStatus] = useState('pending');
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [confirmAmount, setConfirmAmount] = useState('');
+  const amountValue = roundMoney(parseMoneyInput(amount));
+  const confirmAmountValue = roundMoney(parseMoneyInput(confirmAmount));
 
   const selectedBeneficiary = beneficiaries.find((b: Beneficiary) => b.id === beneficiaryId);
 
@@ -175,7 +176,7 @@ export default function MedicalPage() {
     setSubCategoryId('');
     setAnalysisType('');
     setHospital('');
-    setAmount(0);
+    setAmount('');
     setDate(todayISO());
     setNotes('');
     setSelectedChildren([]);
@@ -212,7 +213,7 @@ export default function MedicalPage() {
         doctorId,
         analysisType: analysisType || undefined,
         hospital: hospital || undefined,
-        amount: amount || 0,
+        amount: amountValue > 0 ? amountValue : 0,
         status: txStatus,
         // Hors super-admin le champ est désactivé : on renvoie le jour courant.
         // Le serveur reste seul juge (lib/datePolicy.ts).
@@ -390,8 +391,8 @@ export default function MedicalPage() {
 
     if (committedCaisseId && r.caisseId !== committedCaisseId) return false;
 
-    if (committedMinAmount && r.amount < Number(committedMinAmount)) return false;
-    if (committedMaxAmount && r.amount > Number(committedMaxAmount)) return false;
+    if (committedMinAmount && Number.isFinite(parseMoneyInput(committedMinAmount)) && r.amount < parseMoneyInput(committedMinAmount)) return false;
+    if (committedMaxAmount && Number.isFinite(parseMoneyInput(committedMaxAmount)) && r.amount > parseMoneyInput(committedMaxAmount)) return false;
 
     if (committedDateFrom && r.date < committedDateFrom) return false;
     if (committedDateTo && r.date > committedDateTo) return false;
@@ -438,19 +439,17 @@ export default function MedicalPage() {
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">{t('medical.amountFrom')}</label>
                 <input
-                  type="number" min="0" placeholder="0"
+                  type="text" inputMode="decimal" placeholder="0" dir="ltr"
                   className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                  value={filterMinAmount} onChange={(e) => setFilterMinAmount(e.target.value)}
-                  {...noWheelChange({ type: 'number' })}
+                  value={filterMinAmount} onChange={(e) => setFilterMinAmount(sanitizeMoneyInput(e.target.value))}
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">{t('medical.amountTo')}</label>
                 <input
-                  type="number" min="0" placeholder="0"
+                  type="text" inputMode="decimal" placeholder="0" dir="ltr"
                   className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                  value={filterMaxAmount} onChange={(e) => setFilterMaxAmount(e.target.value)}
-                  {...noWheelChange({ type: 'number' })}
+                  value={filterMaxAmount} onChange={(e) => setFilterMaxAmount(sanitizeMoneyInput(e.target.value))}
                 />
               </div>
               <div>
@@ -633,8 +632,8 @@ export default function MedicalPage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <Input label={t('medical.amountOptional')} type="number" value={amount || ''} onChange={(e) => setAmount(Number(e.target.value))} min={0} />
-              {amount > 0 && <p className="text-xs text-muted-foreground mt-1">{numberToWords(amount)}</p>}
+              <Input label={t('medical.amountOptional')} type="text" inputMode="decimal" value={amount} onChange={(e) => setAmount(sanitizeMoneyInput(e.target.value))} dir="ltr" className="text-left" />
+              {amountValue > 0 && <p className="text-xs text-muted-foreground mt-1">{numberToWords(amountValue)}</p>}
             </div>
             {/* Date — réservée au super-administrateur, passé ou jour même.
                 Le calendrier est borné à aujourd'hui (`max`). */}
@@ -749,13 +748,13 @@ export default function MedicalPage() {
             <Modal isOpen={confirmingId === showDetailModal.id} onClose={() => setConfirmingId(null)} title={t('medical.confirmReferral')} size="sm">
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">{t('medical.confirmAmount')}</p>
-                <Input label={t('common.amount')} type="number" value={confirmAmount} onChange={(e) => setConfirmAmount(e.target.value)} min={0} />
-                {Number(confirmAmount) > 0 && <p className="text-xs text-muted-foreground">{numberToWords(Number(confirmAmount))}</p>}
+                <Input label={t('common.amount')} type="text" inputMode="decimal" value={confirmAmount} onChange={(e) => setConfirmAmount(sanitizeMoneyInput(e.target.value))} dir="ltr" className="text-left" />
+                {confirmAmountValue > 0 && <p className="text-xs text-muted-foreground">{numberToWords(confirmAmountValue)}</p>}
                 <div className="flex gap-2 justify-end">
                   <Button variant="secondary" onClick={() => setConfirmingId(null)}>{t('common.cancel')}</Button>
                   <Button onClick={async () => {
                     try {
-                      await api.put(`/medical/referrals/${showDetailModal.id}/confirm`, { amount: Number(confirmAmount) || 0 });
+                      await api.put(`/medical/referrals/${showDetailModal.id}/confirm`, { amount: confirmAmountValue });
                       queryClient.invalidateQueries({ queryKey: ['medical-referrals'] });
                       queryClient.invalidateQueries({ queryKey: ['caisses'] });
                       queryClient.invalidateQueries({ queryKey: ['dashboard'] });

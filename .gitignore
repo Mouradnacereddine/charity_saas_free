@@ -56,3 +56,6 @@ server/.tmpq/
 *.sw?
 .env*
 !.env.example
+
+# Sauvegardes locales de la base (données sensibles, jamais dans Git)
+backups/

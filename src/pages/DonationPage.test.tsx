@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import DonationPage from './DonationPage'
 import { lemonSqueezyApi } from '../lib/api'
 import i18n from '../i18n'
@@ -19,6 +19,10 @@ const mockedCreateCheckout = vi.mocked(lemonSqueezyApi.createCheckout)
 
 describe('DonationPage', () => {
   const assignMock = vi.fn()
+
+  afterEach(async () => {
+    await i18n.changeLanguage('ar')
+  })
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -43,45 +47,62 @@ describe('DonationPage', () => {
   })
 
   it('renders the title and the quick amount buttons in DZD (ar → « دج »)', async () => {
-    render(<DonationPage />)
+    const { container } = render(<DonationPage />)
     expect(await screen.findByText('ادعم المطوّر')).toBeInTheDocument()
-    expect(screen.getByText('500 دج')).toBeInTheDocument()
-    expect(screen.getByText('1000 دج')).toBeInTheDocument()
-    expect(screen.getByText('2000 دج')).toBeInTheDocument()
-    expect(screen.getByText('5000 دج')).toBeInTheDocument()
+    const text = (container.textContent || '').replace(/[\u202f\u00a0\u2009]/g, ' ')
+    expect(text).toContain('500,00 دج')
+    expect(text).toContain('1 000,00 دج')
+    expect(text).toContain('2 000,00 دج')
+    expect(text).toContain('5 000,00 دج')
   })
 
   it('affiche le symbole « DA » en français', async () => {
     i18n.changeLanguage('fr')
     i18n.addResourceBundle('fr', 'common', frCommon)
-    render(<DonationPage />)
+    const { container } = render(<DonationPage />)
     expect(await screen.findByText('Soutenir le développeur')).toBeInTheDocument()
-    expect(screen.getByText('500 DA')).toBeInTheDocument()
-    expect(screen.getByText('1000 DA')).toBeInTheDocument()
-    expect(screen.getByText('2000 DA')).toBeInTheDocument()
-    expect(screen.getByText('5000 DA')).toBeInTheDocument()
+    const text = (container.textContent || '').replace(/[\u202f\u00a0\u2009]/g, ' ')
+    expect(text).toContain('500,00 DA')
+    expect(text).toContain('1 000,00 DA')
+    expect(text).toContain('2 000,00 DA')
+    expect(text).toContain('5 000,00 DA')
   })
 
   it('displays the "DZD" symbol in English', async () => {
     i18n.changeLanguage('en')
     i18n.addResourceBundle('en', 'common', enCommon)
-    render(<DonationPage />)
+    const { container } = render(<DonationPage />)
     expect(await screen.findByText('Support the Developer')).toBeInTheDocument()
-    expect(screen.getByText('500 DZD')).toBeInTheDocument()
-    expect(screen.getByText('1000 DZD')).toBeInTheDocument()
-    expect(screen.getByText('2000 DZD')).toBeInTheDocument()
-    expect(screen.getByText('5000 DZD')).toBeInTheDocument()
+    const text = container.textContent || ''
+    expect(text).toContain('500.00 DZD')
+    expect(text).toContain('1,000.00 DZD')
+    expect(text).toContain('2,000.00 DZD')
+    expect(text).toContain('5,000.00 DZD')
   })
 
   it('displays the "دج" symbol in Arabic', async () => {
     i18n.changeLanguage('ar')
     i18n.addResourceBundle('ar', 'common', arCommon)
-    render(<DonationPage />)
+    const { container } = render(<DonationPage />)
     expect(await screen.findByText('ادعم المطوّر')).toBeInTheDocument()
-    expect(screen.getByText('500 دج')).toBeInTheDocument()
-    expect(screen.getByText('1000 دج')).toBeInTheDocument()
-    expect(screen.getByText('2000 دج')).toBeInTheDocument()
-    expect(screen.getByText('5000 دج')).toBeInTheDocument()
+    const text = (container.textContent || '').replace(/[\u202f\u00a0\u2009]/g, ' ')
+    expect(text).toContain('500,00 دج')
+    expect(text).toContain('1 000,00 دج')
+    expect(text).toContain('2 000,00 دج')
+    expect(text).toContain('5 000,00 دج')
+  })
+
+  it('limite la saisie personnalisée à deux chiffres après la virgule', async () => {
+    i18n.changeLanguage('fr')
+    i18n.addResourceBundle('fr', 'common', frCommon)
+    render(<DonationPage />)
+    const input = await screen.findByRole('textbox')
+    fireEvent.change(input, { target: { value: '1 500,567' } })
+    expect((input as HTMLInputElement).value).toBe('1500,56')
+    fireEvent.change(input, { target: { value: 'abc120,9' } })
+    expect((input as HTMLInputElement).value).toBe('120,9')
+    fireEvent.click(screen.getByRole('button', { name: /Faire un don/ }))
+    await waitFor(() => expect(mockedCreateCheckout).toHaveBeenCalledWith({ amount: 120.9 }))
   })
 
   it('creates a checkout and redirects on submit with the default DZD amount', async () => {

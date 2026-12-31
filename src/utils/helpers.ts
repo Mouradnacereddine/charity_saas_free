@@ -87,6 +87,19 @@ export function sumMoney(values: number[]): number {
 }
 
 /**
+ * Convertit les chiffres arabo-indiens (٠١٢…) et les séparateurs arabes
+ * (٫ décimal, ٬ milliers) en caractères latins, pour que la saisie et
+ * l'affichage restent cohérents quelle que soit la langue.
+ */
+function normalizeDigits(input: string): string {
+  return String(input)
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/\u066B/g, '.')
+    .replace(/\u066C/g, ',');
+}
+
+/**
  * Parse un montant saisi librement par l'utilisateur, en tolérant les
  * séparateurs de milliers et la virgule décimale française.
  *   "1 500,50"  -> 1500.5   (espace insécable / fine / normale)
@@ -96,7 +109,7 @@ export function sumMoney(values: number[]): number {
  */
 export function parseMoneyInput(input: string): number {
   if (input == null) return NaN;
-  let s = String(input).trim().replace(/[\s   ]/g, '');
+  let s = normalizeDigits(String(input)).trim().replace(/[\s\u00a0\u202f\u2009]/g, '');
   if (!s) return NaN;
   const lastComma = s.lastIndexOf(',');
   const lastDot = s.lastIndexOf('.');
@@ -108,6 +121,53 @@ export function parseMoneyInput(input: string): number {
     s = s.replace(/,/g, '.'); // virgule décimale
   }
   return parseFloat(s);
+}
+
+/**
+ * Nettoie une saisie monétaire pendant la frappe : chiffres uniquement,
+ * un seul séparateur décimal (point ou virgule), et au maximum deux
+ * chiffres après la virgule. Les lettres, signes et espaces sont retirés.
+ *   "1 500,567"  -> "1500,56"
+ *   "12.345"     -> "12.34"
+ *   "1.500,50"   -> "1500,50"
+ *   "١٢٣٫٤٥"    -> "123.45"
+ */
+export function sanitizeMoneyInput(input: string): string {
+  if (input == null) return '';
+  let s = normalizeDigits(String(input)).replace(/[\s\u00a0\u202f\u2009]/g, '');
+  s = s.replace(/[^0-9.,]/g, '');
+  if (!s) return '';
+
+  const lastComma = s.lastIndexOf(',');
+  const lastDot = s.lastIndexOf('.');
+  let sep = '';
+  if (lastComma > -1 && lastDot > -1) {
+    if (lastComma > lastDot) {
+      sep = ',';
+      s = s.replace(/\./g, '');
+    } else {
+      sep = '.';
+      s = s.replace(/,/g, '');
+    }
+  } else if (lastComma > -1) {
+    sep = ',';
+  } else if (lastDot > -1) {
+    sep = '.';
+  }
+
+  const sepIndex = sep ? s.indexOf(sep) : -1;
+  let intPart: string;
+  let fracPart = '';
+  if (sepIndex >= 0) {
+    intPart = s.slice(0, sepIndex).replace(/[^0-9]/g, '').slice(0, 13);
+    fracPart = s.slice(sepIndex + 1).replace(/[^0-9]/g, '').slice(0, 2);
+  } else {
+    intPart = s.replace(/[^0-9]/g, '').slice(0, 13);
+  }
+  if (intPart.length > 1) intPart = intPart.replace(/^0+/, '') || '0';
+
+  if (sepIndex >= 0) return `${intPart}${sep}${fracPart}`;
+  return intPart;
 }
 
 /**
@@ -285,6 +345,26 @@ function getLocale(): string {
   return 'fr-FR';
 }
 
+/**
+ * Nombre formaté avec exactement deux décimales, sans symbole de devise.
+ * Sert aux montants affichés hors format monétaire complet (boutons de
+ * don rapide, messages de minimum, etc.).
+ */
+export function formatMoneyNumber(amount: number): string {
+  return new Intl.NumberFormat(getLocale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(roundMoney(amount));
+}
+
+/**
+ * Valeur prête à mettre dans un champ de saisie monétaire (point décimal,
+ * toujours deux décimales) : 1500 -> "1500.00".
+ */
+export function toMoneyInputValue(amount: number): string {
+  return roundMoney(amount).toFixed(2);
+}
+
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat(getLocale(), {
     style: 'currency',
@@ -402,7 +482,7 @@ export function numberToWords(n: number): string {
   const lang = i18n.language;
   if (lang === 'ar') return numberToArabicWords(n);
   if (lang === 'fr') return numberToFrenchWords(n);
-  return `${n.toLocaleString('en')} DZD`;
+  return `${formatMoneyNumber(n)} DZD`;
 }
 
 /**
